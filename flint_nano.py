@@ -124,3 +124,52 @@ print("\n--- Transformer Block ---")
 print("x_emb shape:    ", x_emb.shape)
 print("block_out shape:", block_out.shape)
 print("Params in 1 block:", sum(p.numel() for p in block.parameters()))
+
+# 6 full Flint Model & Generation
+n_layer = 5
+
+class Flint(nn.Module):
+    def __init__(self):
+        super().__init__()
+        self.token_emb = nn.Embedding(vocab_size, n_embd)
+        self.pos_emb = nn.Embedding(block_size, n_embd)
+        self.blocks = nn.Sequential(*[Block(n_embd, n_head) for _ in range(n_layer)])
+        self.ln_f = nn.LayerNorm(n_embd)
+        self.lm_head = nn.Linear(n_embd, vocab_size, bias=False)
+        # Weight tying: share input and output embedding matrix
+        self.lm_head.weight = self.token_emb.weight
+        self.apply(self._init_weights)
+
+    def _init_weights(self, module):
+        if isinstance(module, (nn.Linear, nn.Embedding)):
+            nn.init.normal_(module.weight, mean=0.0, std=0.02)
+
+    def forward(self, idx):
+        B, T = idx.shape
+        tok = self.token_emb(idx)                              # (B, T, 128)
+        pos = self.pos_emb(torch.arange(T, device=idx.device)) # (T, 128)
+        x = tok + pos
+        x = self.blocks(x)
+        x = self.ln_f(x)
+        logits = self.lm_head(x)                               # (B, T, 20)
+        return logits
+
+    @torch.no_grad()
+    def generate(self, idx, max_new_tokens=20):
+        for _ in range(max_new_tokens):
+            idx_cond = idx[:, -block_size:]       # keep context < 64
+            logits = self(idx_cond)[:, -1, :]     # scores for the last token
+            probs = F.softmax(logits, dim=-1)     # convert to probabilities
+            next_id = torch.multinomial(probs, 1) # pick next token ID
+            idx = torch.cat((idx, next_id), dim=1)
+        return idx
+
+model = Flint()
+total_params = sum(p.numel() for p in model.parameters())
+logits = model(x)
+out_ids = model.generate(x, max_new_tokens=20)
+
+print("\n--- Flint Model ---")
+print(f"Total params: {total_params:,}")
+print("Logits shape:", logits.shape)
+print("Generated:   ", repr(decode(out_ids[0].tolist())))
