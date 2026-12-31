@@ -88,4 +88,39 @@ mha_out = mha(x_emb)
 
 print("\n--- Multi-Head Attention ---")
 print("x_emb shape:  ", x_emb.shape)
-print("mha_out shape:", mha_out.shape)
+print("mha_out shape:", mha_out.shape) #change
+
+# EXTEN.. Transformer Block (Attention + FeedForward + LayerNorm + Residual )
+class FeedForward(nn.Module): #params 528
+    def __init__(self, n_embd):
+        super().__init__()
+        self.net = nn.Sequential(
+            nn.Linear(n_embd, 4 * n_embd, bias=False),
+            nn.GELU(),
+            nn.Linear(4 * n_embd, n_embd, bias=False),
+        )
+
+    def forward(self, x):
+        return self.net(x)
+
+class Block(nn.Module):
+    def __init__(self, n_embd, n_head):
+        super().__init__()
+        head_size = n_embd // n_head
+        self.ln1 = nn.LayerNorm(n_embd)
+        self.sa = MultiHeadAttention(n_head, head_size)
+        self.ln2 = nn.LayerNorm(n_embd)
+        self.ffwd = FeedForward(n_embd)
+
+    def forward(self, x):
+        x = x + self.sa(self.ln1(x))
+        x = x + self.ffwd(self.ln2(x))
+        return x
+
+block = Block(n_embd, n_head)
+block_out = block(x_emb)
+
+print("\n--- Transformer Block ---")
+print("x_emb shape:    ", x_emb.shape)
+print("block_out shape:", block_out.shape)
+print("Params in 1 block:", sum(p.numel() for p in block.parameters()))
